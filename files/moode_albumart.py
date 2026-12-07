@@ -1,11 +1,10 @@
-﻿# Adaptation pour moOde audio, dérivée de volumio_albumart.py
+# Adaptation pour moOde audio, dérivée de volumio_albumart.py
 # (Copyright 2021 PeppyMeter for Volumio by 2aCD)
-# Copyright 2026 PeppyMeter for Moode by Boum-01
+# (Copyright 2026 PeppyMeter for Moode by Boum)
 #
 # Ce module remplace le thread AlbumartAnimator basé sur socket.io par un
-# thread qui surveille le fichier de métadonnées de moOde (LCD.TXT, ou
-# currentsong.txt), et alimente le même pipeline de rendu 
-# (ImageTitleFactory / TextAnimator) que la version Volumio d'origine.
+# thread qui surveille le fichier de métadonnées de moOde (LCD.TXTou /var/local/www/currentsong.txt), 
+# et alimente le même pipeline de rendu (ImageTitleFactory / TextAnimator) que la version Volumio d'origine.
 #
 # Le "temps restant" (TIME_REMAINING_POS) n'est pas dans LCD.TXT (pas de
 # seek/duration) : il est géré séparément par MpdTimePoller (voir
@@ -13,13 +12,15 @@
 # que si le skin utilise TIME_REMAINING_POS. Dépendance : python-mpd2.
 #
 
+import html
 import io
+import math
 import os
 import re
 import time
 import ctypes
 import traceback
-from threading import Thread, Timer, Lock, RLock
+from threading import Thread, Timer, Lock, RLock, Event
 from urllib.parse import quote
 
 import requests
@@ -47,10 +48,34 @@ DEFAULT_BASE_URL = "http://localhost"                   # serveur web de moOde (
 DEFAULT_ALBUMART_PATH = "/images/default-album-cover.png"  # pochette si aucune n'est fournie
 URL_SAFE_CHARS = "/:%?&=+,;@!$'()*~#[]"                 # '%' conservé : pas de double encodage
 HTTP_TIMEOUT = (3, 10)                                  # (connexion, lecture) en secondes
-DEFAULT_FONT_DIR = ''
+# polices : font.path (config.txt), puis DEFAULT_FONT_DIR, puis les polices du systeme, puis la police de secours de pygame
+DEFAULT_FONT_DIR = '/opt/peppy_moode/fonts'
+SYSTEM_FONT_DIRS = ('/usr/share/fonts', '/usr/local/share/fonts')
 LEGACY_VOLUMIO_ICON_DIR = '/opt/peppy_moode/format-icons'
 DIGI_FONT_NAMES = ('DSEG7Classic-Light.ttf', 'DSEG7Classic-Italic.ttf')
-DIGI_FONT_DIRS = ('/opt/peppy_moode/fonts',)        # en plus du dossier "fonts" du module
+
+
+_system_fonts = None
+
+
+def system_font_index():
+    """ {nom de fichier: chemin} des polices installees sur le systeme (SYSTEM_FONT_DIRS, sous-dossiers compris),
+    construit une seule fois. Si un nom existe dans plusieurs dossiers, le premier dossier de la liste l'emporte. """
+    global _system_fonts
+    if _system_fonts is None:
+        _system_fonts = {}
+        for base in SYSTEM_FONT_DIRS:
+            for dirpath, dirnames, filenames in os.walk(base):
+                dirnames.sort()
+                for name in sorted(filenames):
+                    _system_fonts.setdefault(name, os.path.join(dirpath, name))
+    return _system_fonts
+
+
+# defilement des textes trop longs : au plus TICKER_MAX_FPS images par seconde (la vitesse reste celle d'origine,
+# un pixel par ui.refresh.period), et un arret de TICKER_PAUSE secondes a chaque extremite du texte
+TICKER_MAX_FPS = 15
+TICKER_PAUSE = 1.5
 
 
 def pil_to_surface(img):
@@ -82,6 +107,7 @@ class AlbumartAnimator(Thread):
 
         self.screen = util.PYGAME_SCREEN
         self.run_flag = True
+        self.stop_event = Event()
         self.util = util
         self.meter_config = self.util.meter_config
         self.meter_config_volumio = meter_config_volumio
@@ -142,9 +168,8 @@ class AlbumartAnimator(Thread):
         self.metadata_source = MoodeMetadata(filepath=self.metadata_file, listener=self._on_metadata_change)
         self.metadata_source.start()
 
-        # attendre jusqu'à l'arrêt du thread
-        while self.run_flag:
-            time.sleep(0.1)
+        # attendre jusqu'à l'arrêt du thread (sans se reveiller)
+        self.stop_event.wait()
 
         # ----> on exit
         self.metadata_source.stop()
@@ -158,7 +183,6 @@ class AlbumartAnimator(Thread):
                     t.join(timeout=2)
             self.title_factory.stop_text_animator()
 
-        time.sleep(0.1)
 
         # nettoyage mémoire
         self.AA_Thread = None
@@ -176,6 +200,7 @@ class AlbumartAnimator(Thread):
     def stop_thread(self):
         """ Stop thread """
         self.run_flag = False
+        self.stop_event.set()
         # Coupe tout de suite les dessins en cours (fondu de pochette, texte defilant) :
         # lors d'un changement de compteur, l'ecran va etre redessine et l'ancien
         # thread ne doit plus y ecrire pendant ce temps.
@@ -275,14 +300,15 @@ class AlbumartAnimator(Thread):
             track_type = last_segment.rsplit(".", 1)[-1].lower()
 
         return {
-            "title": meta.get("title") or "",
-            "artist": meta.get("artist") or "",
-            "album": meta.get("album") or "",
+            "title": html.unescape(meta.get("title") or ""),
+            "artist": html.unescape(meta.get("artist") or ""),
+            "album": html.unescape(meta.get("album") or ""),
             "trackType": track_type,
             "samplerate": samplerate,
             "bitdepth": bitdepth,
             "bitrate": meta.get("bitrate") or "",
         }
+        
 
     # nettoyage mémoire à la sortie
     def trim_memory(self) -> int:
@@ -313,6 +339,7 @@ class ImageTitleFactory():
         self.meter_section = self._relative_section(self.meter_config_volumio[self.meter_config[METER]], meter_offset)
         self.base_url = base_url.rstrip('/')
         self.titleMem = ""
+        self.ticker = None          # thread de defilement des textes trop longs
         self.file_path = os.path.dirname(os.path.realpath(__file__))
 
         # pochette
@@ -323,6 +350,7 @@ class ImageTitleFactory():
         # temps restant
         self.time_rect = None
         self.imgTimeBackup = None
+        self._time_drawn = None     # (texte, couleur) deja affiches : evite de redessiner la meme chose
         self.seek_new = 0
         self.NoTime = False
         self.remain = '00:00'
@@ -338,14 +366,10 @@ class ImageTitleFactory():
     @staticmethod
     def _relative_section(section, meter_offset=None):
         """ Les positions de la pochette, des textes et du temps restant sont relatives au compteur : on y ajoute
-        son decalage dans l'ecran. Ce decalage est celui que PeppyMeter applique a ses composants (attributs
-        meter_x et meter_y du compteur) ; a defaut, meter.x et meter.y de meters.txt. Sans decalage, rien ne
-        change. overlay.relative = False dans meters.txt garde des positions absolues dans l'ecran. """
-        if meter_offset is not None:
-            dx, dy = meter_offset
-        else:
-            dx, dy = section.get(METER_X) or 0, section.get(METER_Y) or 0
-        if not (dx or dy) or not section.get(OVERLAY_RELATIVE, True):
+        son decalage dans l'ecran, celui que PeppyMeter applique a ses composants (attributs meter_x et meter_y du
+        compteur actif). Sans decalage, rien ne change. """
+        dx, dy = meter_offset or (0, 0)
+        if not (dx or dy):
             return section
         shifted = dict(section)
         for key in (ALBUMART_POS, PLAY_TITLE_POS, PLAY_ARTIST_POS, PLAY_ALBUM_POS, PLAY_TYPE_POS,
@@ -363,16 +387,40 @@ class ImageTitleFactory():
 
     # fonts
     # ----------------------------------
+    def _font_dirs(self):
+        """ Dossiers de polices, par ordre de priorite : font.path (config.txt), puis DEFAULT_FONT_DIR. """
+        dirs = []
+        for d in (self.meter_config_volumio.get(FONT_PATH), DEFAULT_FONT_DIR):
+            if d and os.path.isdir(d) and d not in dirs:
+                dirs.append(d)
+        return dirs
+
     @staticmethod
-    def _find_font(font_dir, name):
-        """ Retourne le chemin d'un fichier de police, ou None """
+    def _find_font(font_dirs, name):
+        """ Chemin d'un fichier de police : dans chaque dossier de font_dirs, dans l'ordre ; puis, si le nom est un chemin
+        absolu, ce chemin ; puis les polices installees sur le systeme. None s'il n'est nulle part. """
         if not name:
             return None
-        candidate = os.path.join(font_dir, name.lstrip('/'))
-        if os.path.isfile(candidate):
-            return candidate
+        for d in font_dirs:
+            candidate = os.path.join(d, name.lstrip('/'))
+            if os.path.isfile(candidate):
+                return candidate
         if os.path.isabs(name) and os.path.isfile(name):
             return name
+        return system_font_index().get(os.path.basename(name))
+
+    @staticmethod
+    def _find_digi_font(font_dirs):
+        """ Police a segments du temps restant : dossier par dossier (font_dirs dans l'ordre), puis polices du systeme. """
+        for d in font_dirs:
+            for name in DIGI_FONT_NAMES:
+                path = os.path.join(d, name)
+                if os.path.isfile(path):
+                    return path
+        index = system_font_index()
+        for name in DIGI_FONT_NAMES:
+            if name in index:
+                return index[name]
         return None
 
     @staticmethod
@@ -389,28 +437,16 @@ class ImageTitleFactory():
         if not pg.font.get_init():
             pg.font.init()
 
-        font_dir = self.meter_config_volumio.get(FONT_PATH)
-        if not font_dir or not os.path.isdir(font_dir):
-            font_dir = DEFAULT_FONT_DIR
-
+        font_dirs = self._font_dirs()
         ms = self.meter_section
         cfg = self.meter_config_volumio
 
-        self.fontL = self._load_font(self._find_font(font_dir, cfg.get(FONT_LIGHT)), ms[FONTSIZE_LIGHT], 50)
-        self.fontR = self._load_font(self._find_font(font_dir, cfg.get(FONT_REGULAR)), ms[FONTSIZE_REGULAR], 50)
-        self.fontB = self._load_font(self._find_font(font_dir, cfg.get(FONT_BOLD)), ms[FONTSIZE_BOLD], 70, bold=True)
+        self.fontL = self._load_font(self._find_font(font_dirs, cfg.get(FONT_LIGHT)), ms[FONTSIZE_LIGHT], 50)
+        self.fontR = self._load_font(self._find_font(font_dirs, cfg.get(FONT_REGULAR)), ms[FONTSIZE_REGULAR], 50)
+        self.fontB = self._load_font(self._find_font(font_dirs, cfg.get(FONT_BOLD)), ms[FONTSIZE_BOLD], 70, bold=True)
 
         # digital font for remaining time
-        digi_path = None
-        for d in (os.path.join(self.file_path, 'fonts'),) + DIGI_FONT_DIRS:
-            for name in DIGI_FONT_NAMES:
-                p = os.path.join(d, name)
-                if os.path.isfile(p):
-                    digi_path = p
-                    break
-            if digi_path:
-                break
-        self.fontDigi = self._load_font(digi_path, ms[FONTSIZE_DIGI] or 40, 40)
+        self.fontDigi = self._load_font(self._find_digi_font(font_dirs), ms[FONTSIZE_DIGI] or 40, 40)
 
         self.fontcolor = ms[FONTCOLOR]
         #green = (84, 198, 136)
@@ -569,7 +605,6 @@ class ImageTitleFactory():
             self.screen.blit(self.AABackup, self.aa_rect)
 
         # fadeIn album art
-        # alpha = 20
         alpha = 5
         while alpha < 120 and self.run_flag:
             self._fade_step(img, alpha)
@@ -595,12 +630,17 @@ class ImageTitleFactory():
             txt_size = self.fontDigi.size('00:00')
             self.time_rect = pg.Rect(self.meter_section[TIME_REMAINING_POS], txt_size)
             self.imgTimeBackup = self.screen.subsurface(self.time_rect).copy()
+            self._time_drawn = None
 
     def render_time(self):
         """ render remaining time (appelée par MpdTimePoller) """
 
         if self.time_rect is None or self.imgTimeBackup is None:
             return
+        shown = (self.remain, self.NoTime, self.timecolor)
+        if shown == self._time_drawn:
+            return                                      # meme texte, meme couleur : rien a redessiner
+        self._time_drawn = shown
         with self.draw_lock:
             # copy clean surface from backup
             self.screen.blit(self.imgTimeBackup, self.time_rect)
@@ -692,13 +732,13 @@ class ImageTitleFactory():
             self.screen.blit(imgtxt, rect)
         request_update(rect)
 
-    def _draw_text_block(self, backup, rect, img_long, animator_attr):
-        """ efface la zone, puis affiche le texte ou démarre un ticker s'il est trop long """
+    def _draw_text_block(self, backup, rect, img_long, scrolling):
+        """ efface la zone, puis affiche le texte, ou le met dans la liste des textes a faire defiler s'il est trop long """
         self.screen.blit(backup, rect)  # copy clean surface from backup
         if img_long.get_width() - 5 <= rect.width:
             self._update_txt(img_long, rect)
-        else:  # start ticker daemon
-            setattr(self, animator_attr, self.start_text_animator(backup, img_long, rect))
+        else:  # trop long : defilement
+            scrolling.append((backup, img_long, rect))
 
     @staticmethod
     def _set_color(img, color):
@@ -815,17 +855,19 @@ class ImageTitleFactory():
             # trackType
             self._draw_format(icon_path)
 
+            scrolling = []      # textes trop longs, a faire defiler par un seul thread
+
             # title info
             if self._txt_enabled(PLAY_TITLE_POS, PLAY_TITLE_MAX):
-                self._draw_text_block(self.imgTitleBackup, self.title_rect, imgTitle_long, 'text_animator_title')
+                self._draw_text_block(self.imgTitleBackup, self.title_rect, imgTitle_long, scrolling)
 
             # artist info
             if self._txt_enabled(PLAY_ARTIST_POS, PLAY_ARTIST_MAX):
-                self._draw_text_block(self.imgArtistBackup, self.artist_rect, imgArtist_long, 'text_animator_artist')
+                self._draw_text_block(self.imgArtistBackup, self.artist_rect, imgArtist_long, scrolling)
 
             # album info
             if self._txt_enabled(PLAY_ALBUM_POS, PLAY_ALBUM_MAX):
-                self._draw_text_block(self.imgAlbumBackup, self.album_rect, imgAlbum_long, 'text_animator_album')
+                self._draw_text_block(self.imgAlbumBackup, self.album_rect, imgAlbum_long, scrolling)
 
             # frame rate info
             if self._txt_enabled(PLAY_SAMPLE_POS, PLAY_SAMPLE_MAX):
@@ -842,26 +884,20 @@ class ImageTitleFactory():
                 # update sample rectangle
                 request_update(self.sample_rect)
 
+            if scrolling:
+                self.ticker = TextTicker(self.util, self.ui_refresh, scrolling, self.draw_lock)
+                self.ticker.start()
+
     # text animator functions
     # ----------------------------------
-    def start_text_animator(self, imgBackup, imgTxt, imgRect):
-        """ start daemon for text animation"""
-
-        a = TextAnimator(self.util, self.ui_refresh, imgBackup, imgTxt, imgRect, self.draw_lock)
-        a.start()
-        return a
-
     def stop_text_animator(self):
-        """ stop daemons for text animation """
+        """ arrete le defilement des textes """
 
-        for attr in ('text_animator_title', 'text_animator_artist', 'text_animator_album'):
-            anim = getattr(self, attr, None)
-            if anim is not None:
-                anim.stop_thread()
-                anim.join(timeout=2)  # évite qu'un ticker repasse par-dessus le nouveau texte
-                setattr(self, attr, None)
-
-        self.trim_memory()
+        ticker, self.ticker = self.ticker, None
+        if ticker is not None:
+            ticker.stop_thread()
+            ticker.join(timeout=2)      # evite qu'il repasse par-dessus le nouveau texte
+            self.trim_memory()
 
     # cleanup memory on exit
     def trim_memory(self) -> int:
@@ -870,63 +906,90 @@ class ImageTitleFactory():
 
 
 # ===================================================================================================================
-class TextAnimator(Thread):
-    """ Provides show ticker in a separate thread """
+class _Scroll(object):
+    """ Etat du defilement d'un texte : decalage courant, sens, fin de la pause en cours """
+    __slots__ = ("backup", "txt", "rect", "x", "direction", "resume_at", "max_x")
 
-    def __init__(self, util, ui_refresh, imgBackup, imgTxt, imgRect, lock=None):
+    def __init__(self, backup, txt, rect, resume_at):
+        self.backup, self.txt, self.rect = backup, txt, rect
+        self.x, self.direction, self.resume_at = 0, 1, resume_at
+        self.max_x = max(0, txt.get_width() - rect.width)
+
+
+class TextTicker(Thread):
+    """ Fait defiler les textes trop longs (titre, artiste, album) dans UN SEUL thread, au lieu d'un par texte.
+    Chaque texte va et vient dans sa zone, avec un arret de TICKER_PAUSE secondes a chaque extremite. Tant que tous
+    les textes sont a l'arret, le thread dort ; sinon il dessine au plus TICKER_MAX_FPS images par seconde, a la
+    vitesse d'origine (un pixel par ui.refresh.period, en avancant de plusieurs pixels par image si besoin). """
+
+    def __init__(self, util, ui_refresh, items, lock=None):
         """ Initializer
 
         :param util: utility class
-        :param ui_refresh_period
-        :param imgBackup: backup surface for clean
-        :param imTxt: txt surface
-        :param imgRect: rectangle for update
-        :param lock: verrou de dessin partagé avec ImageTitleFactory
+        :param ui_refresh: ui.refresh.period (secondes)
+        :param items: liste de (surface de fond propre, surface du texte, rectangle de la zone)
+        :param lock: verrou de dessin partage avec ImageTitleFactory
         """
         Thread.__init__(self, daemon=True)
 
-        self.util = util
-        self.ui_refresh = ui_refresh
-        self.screen = self.util.PYGAME_SCREEN
-        self.backup = imgBackup
-        self.txt = imgTxt
-        self.rct = imgRect
+        self.screen = util.PYGAME_SCREEN
+        ui_refresh = max(ui_refresh, 0.001)
+        # pas (en pixels) choisi pour ne pas depasser TICKER_MAX_FPS ; la periode en decoule : step / period reste
+        # exactement 1 / ui_refresh, la vitesse d'origine (la tolerance evite de passer a 10 images/s pour 0,033)
+        self.step = max(1, int(math.ceil(1.0 / TICKER_MAX_FPS / ui_refresh - 0.05)))
+        self.period = self.step * ui_refresh
         self.lock = lock if lock is not None else Lock()
-        self.run_flag = True
+        self.stop_event = Event()
+        resume_at = time.monotonic() + TICKER_PAUSE
+        self.items = [_Scroll(backup, txt, rect, resume_at) for backup, txt, rect in items]
+
+    def _draw(self, scrolls):
+        """ Dessine les textes donnes ; False si l'arret a ete demande """
+        with self.lock:
+            if self.stop_event.is_set():
+                return False
+            for s in scrolls:
+                self.screen.blit(s.backup, s.rect)
+                self.screen.blit(s.txt, (s.rect.x, s.rect.y), ((s.x, 0), s.rect.size))
+                request_update(s.rect)
+        return True
 
     def run(self):
         """ Thread method. draw ticker """
 
-        x = 0
-        xd = 1
-        while self.run_flag:
-
-            with self.lock:
-                if not self.run_flag:
+        if self._draw(self.items):           # premiere image : le debut de chaque texte
+            while not self.stop_event.is_set():
+                frame_start = now = time.monotonic()
+                moved = []
+                for s in self.items:
+                    if now < s.resume_at:
+                        continue             # a l'arret
+                    x = min(max(s.x + s.direction * self.step, 0), s.max_x)
+                    if x >= s.max_x:
+                        s.direction, s.resume_at = -1, now + TICKER_PAUSE
+                    elif x <= 0:
+                        s.direction, s.resume_at = 1, now + TICKER_PAUSE
+                    if x != s.x:
+                        s.x = x
+                        moved.append(s)
+                if moved and not self._draw(moved):
                     break
-                self.screen.blit(self.backup, self.rct)
-                self.screen.blit(self.txt, (self.rct.x, self.rct.y), ((x, 0), self.rct.size))
-                request_update(self.rct)
-
-            if self.rct.width + x >= self.txt.get_width():
-                xd = -1  # backward
-            elif x <= 0:
-                xd = 1  # forward
-            x += xd
-
-            time.sleep(self.ui_refresh)
+                now = time.monotonic()
+                if all(now < s.resume_at for s in self.items):
+                    delay = max(min(s.resume_at for s in self.items) - now, 0.01)   # tout est a l'arret : on dort
+                else:
+                    delay = max(self.period - (now - frame_start), 0.001)           # cadence fixe : le dessin est deduit
+                self.stop_event.wait(delay)
 
         # cleanup memory
         del self.screen
-        del self.backup
-        del self.txt
-        del self.rct
+        del self.items
         self.trim_memory()
 
     def stop_thread(self):
         """ Stop thread """
 
-        self.run_flag = False
+        self.stop_event.set()
 
     # cleanup memory on exit
     def trim_memory(self) -> int:

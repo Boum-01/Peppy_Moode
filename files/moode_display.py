@@ -42,6 +42,8 @@ def request_update(rect=None):
 def flush():
     """ A appeler a chaque image depuis le thread d'affichage : presente les zones demandees. """
     global _full, _active, _display_thread
+    if _active and not _full and not _rects:
+        return                  # rien a presenter (cas de presque toutes les images) : ni verrou ni travail
     with _lock:
         if not _active:
             _active = True

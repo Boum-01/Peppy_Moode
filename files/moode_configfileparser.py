@@ -1,5 +1,4 @@
 # Copyright 2024 PeppyMeter for Volumio by 2aCD
-# (Copyright 2026 PeppyMeter for Moode by Boum)
 # 
 # This file is part of PeppyMeter for Volumio
 #
@@ -15,24 +14,14 @@ FILE_CONFIG = "config.txt"
 FILE_METER_CONFIG = "meters.txt"
 
 RANDOM_TITLE = "random.change.title"
-COLOR_DEPTH = "color.depth"
-START_ANIMATION = "start.animation"
-METER_FADE = "meter.fade"  # fondu entre deux compteurs (random) ; True par defaut
 FONT_PATH = "font.path"
 FONT_LIGHT = "font.light"
 FONT_REGULAR = "font.regular"
 FONT_BOLD = "font.bold"
 
-POSITION_TYPE = "position.type"
-POS_X = "position.x"
-POS_Y = "position.y"
-POSITION_APPLY = "position.apply"      # "content" (defaut) : position.x/y decalent tous les elements ; "window" : deplacent la fenetre
 
 EXTENDED_CONF = "config.extend"
 METER_VISIBLE = "meter.visible"
-METER_X = "meter.x"                    # decalage du compteur dans l'ecran (option standard de PeppyMeter)
-METER_Y = "meter.y"
-OVERLAY_RELATIVE = "overlay.relative"  # positions de la pochette et des textes relatives au compteur (defaut : True)
 ALBUMART_POS = "albumart.pos"
 ALBUMART_DIM = "albumart.dimension"
 ALBUMART_MSK = "albumart.mask"
@@ -93,35 +82,6 @@ class Volumio_ConfigFileParser(object):
             self.meter_config_volumio[RANDOM_TITLE] = c.getboolean(CURRENT, RANDOM_TITLE)
         except:
             self.meter_config_volumio[RANDOM_TITLE] = False                
-        try:
-            self.meter_config_volumio[COLOR_DEPTH] = c.getint(CURRENT, COLOR_DEPTH)
-        except:
-            self.meter_config_volumio[COLOR_DEPTH] = 32
-        try:    
-            self.meter_config_volumio[START_ANIMATION] = c.getboolean(CURRENT, START_ANIMATION)
-        except:
-            self.meter_config_volumio[START_ANIMATION] = False
-        try:
-            self.meter_config_volumio[METER_FADE] = c.getboolean(CURRENT, METER_FADE)
-        except:
-            self.meter_config_volumio[METER_FADE] = True
-        try:
-            self.meter_config_volumio[POSITION_TYPE] = c.get(CURRENT, POSITION_TYPE)
-        except:
-            self.meter_config_volumio[POSITION_TYPE] = "center"
-        try:
-            self.meter_config_volumio[POS_X] = c.getint(CURRENT, POS_X)
-        except:
-            self.meter_config_volumio[POS_X] = 0
-        try:
-            self.meter_config_volumio[POS_Y] = c.getint(CURRENT, POS_Y)
-        except:
-            self.meter_config_volumio[POS_Y] = 0
-        try:
-            apply_mode = c.get(CURRENT, POSITION_APPLY).strip().lower()
-            self.meter_config_volumio[POSITION_APPLY] = apply_mode if apply_mode in ("content", "window") else "content"
-        except:
-            self.meter_config_volumio[POSITION_APPLY] = "content"
 
         try:
             self.meter_config_volumio[FONT_PATH] = c.get(CURRENT, FONT_PATH)
@@ -183,18 +143,6 @@ class Volumio_ConfigFileParser(object):
             d[METER_VISIBLE] = config_file.getboolean(section, METER_VISIBLE)
         except:
             d[METER_VISIBLE] = True
-        try:
-            d[METER_X] = config_file.getint(section, METER_X)
-        except:
-            d[METER_X] = 0
-        try:
-            d[METER_Y] = config_file.getint(section, METER_Y)
-        except:
-            d[METER_Y] = 0
-        try:
-            d[OVERLAY_RELATIVE] = config_file.getboolean(section, OVERLAY_RELATIVE)
-        except:
-            d[OVERLAY_RELATIVE] = True
         try:
             spl = config_file.get(section, ALBUMART_POS).split(',')
             d[ALBUMART_POS] =  (int(spl[0]), int(spl[1]))

@@ -1,5 +1,4 @@
 # Copyright 2024 PeppyMeter for Volumio by 2aCD
-# (Copyright 2026 PeppyMeter for Moode by Boum)
 # 
 # This file is part of PeppyMeter for Volumio
 #
@@ -14,16 +13,6 @@ import ctypes
 import resource
 import pygame as pg
 from pygame.time import Clock
-
-# for pygame2 with sdl2 fadeIn and position is available
-use_sdl2 = False
-if pg.version.ver.startswith("2"):
-    try:
-        import pyscreenshot
-        from pygame._sdl2 import Window
-        use_sdl2 = True
-    except:
-        pass
 
 from pathlib import Path
 from threading import Thread
@@ -44,11 +33,7 @@ from moode_albumart import AlbumartAnimator
 from moode_spectrum import SpectrumOutput
 from moode_random import RandomControl
 import moode_display
-from moode_configfileparser import Volumio_ConfigFileParser, EXTENDED_CONF, METER_VISIBLE, SPECTRUM_VISIBLE, COLOR_DEPTH, POSITION_TYPE, POS_X, POS_Y, POSITION_APPLY, START_ANIMATION, METER_FADE
-
-# cles du decalage du compteur dans la configuration de PeppyMeter (meter.x / meter.y de meters.txt)
-METER_X_KEY = globals().get('METER_X', 'meter.x')
-METER_Y_KEY = globals().get('METER_Y', 'meter.y')
+from moode_configfileparser import Volumio_ConfigFileParser, EXTENDED_CONF, METER_VISIBLE, SPECTRUM_VISIBLE
 
 # duree maximale du fondu entre deux compteurs (secondes) ; au-dela il est abrege
 FADE_MAX_SECONDS = 3.0
@@ -67,7 +52,7 @@ def report_error(message):
 class CallBack:
     """ Implements CallBack functions to start and stop albumart/spectrum animator """
     
-    def __init__(self, util, meter_config_volumio, sdl2):
+    def __init__(self, util, meter_config_volumio):
         """ Initializer
 
         :param util: peppymeter utility class
@@ -78,12 +63,8 @@ class CallBack:
         self.meter_config = self.util.meter_config
         self.meter_config_volumio = meter_config_volumio        
         self.first_run = True
-        self.use_sdl2 = sdl2
         self._update_errors = 0     # erreurs deja affichees dans peppy_meter_update
-        self.position_offset = (0, 0)   # decalage position.x / position.y injecte dans la configuration de PeppyMeter
-        self._offset_warned = False
-        # fondu entre compteurs : option meter.fade de config.txt (True par defaut)
-        self.fade_enabled = bool(meter_config_volumio.get(METER_FADE, True))
+        self.fade_enabled = True    # passe a False si le fondu entre deux compteurs echoue
         
     def vol_FadeIn_thread(self, arg):
         meter = arg
@@ -136,21 +117,6 @@ class CallBack:
             self.fade_enabled = False
             self.show_new_screen(meter)
 
-    def check_position_offset(self, meter):
-        """ Verifie que PeppyMeter a bien repris position.x / position.y dans meter_x / meter_y du compteur ;
-        sinon le fond et le premier plan ne sont pas decales : message unique sur stderr. """
-        if self._offset_warned or self.position_offset == (0, 0):
-            return
-        expected = self.position_offset
-        section = self.meter_config.get(self.meter_config[METER])
-        if isinstance(section, dict):
-            expected = (section.get(METER_X_KEY), section.get(METER_Y_KEY))
-        if self.meter_offset(meter) != expected:
-            self._offset_warned = True
-            print("moode_peppymeter : PeppyMeter n'a pas repris position.x / position.y dans meter_x / meter_y "
-                  "(compteur : %s, attendu : %s) : fond et premier plan non decales"
-                  % (self.meter_offset(meter), expected), file=sys.stderr)
-
     @staticmethod
     def meter_offset(meter):
         """ Decalage (meter_x, meter_y) que PeppyMeter applique aux composants du compteur ; None si indisponible. """
@@ -166,13 +132,10 @@ class CallBack:
             if meter_section_volumio is None:
                 # section absente de meters.txt : pas d'options etendues
                 meter_section_volumio = {EXTENDED_CONF: False}
-            animation = self.meter_config_volumio[START_ANIMATION]
-            self.check_position_offset(meter)
 
             # fadeIn new screen to old
             clock = Clock()
-            if ((self.use_sdl2 and (animation or (not animation and not self.first_run))) or not self.first_run) \
-                    and self.fade_enabled:
+            if not self.first_run and self.fade_enabled:
                 self.safe_fade(meter, clock)
             elif meter.util.PYGAME_SCREEN is not meter.util.screen_copy:
                 # sortie redirigee vers une surface temporaire (changement de compteur) mais pas de fondu
@@ -296,129 +259,75 @@ class CallBack:
 
 # end class callback ----------------------------------------------
 
-def meter_thread(arg, meter_config_volumio):
+def meter_thread(pm):
     """ thread methode to start peppymeter initial"""
 
-    pm = arg # peppymeter object
     screen_w = pm.util.meter_config[SCREEN_INFO][WIDTH]
     screen_h = pm.util.meter_config[SCREEN_INFO][HEIGHT]
-    clock = Clock()
-    
-    if use_sdl2:
-        # grab the current x11 screen to use as source for fadin peppymeter
-        screenshot_img = pyscreenshot.grab()
-        screenshot = pg.image.fromstring(screenshot_img.tobytes(), screenshot_img.size, screenshot_img.mode)
-        # define white surface
-        white = pg.Surface((screen_w,screen_h))
-        white.fill(pg.Color(255,255,255))
-        #step for screen sizing
-        step = int((screen_w * 0.04)+0.5)
-                 
-        screen_x, screen_y = window_position(meter_config_volumio, screenshot.get_width(), screenshot.get_height(),
-                                             screen_w, screen_h)
-        aspect = screen_h / screen_w
-        
-        # use own isplay init with option HIDDEN to prevent black blizzard
-        screen = init_display(screen_w, screen_h, hide = True) 
-        win = Window.from_display_module()
-        
-        if meter_config_volumio[START_ANIMATION]:
-            # use screenshot as start image
-            screen.blit(screenshot,(-screen_x, -screen_y))
-            pg.display.update()
 
-            # draw transparent white to screen
-            white.set_alpha(70)
-            screen.blit(white,(0, 0))
+    pm.util.PYGAME_SCREEN = init_display(pm, screen_w, screen_h)
+    pm.util.screen_copy = pm.util.PYGAME_SCREEN
 
-            # show hidden screen on position
-            win.position = (screen_x, screen_y)
-            Window.show(win)
-
-            # update screen for resizing
-            for i in range(screen_w - 5, 0, -step):             
-                pg.display.update(0,0, screen_w-i, int(screen_h-i*aspect))
-                clock.tick(50) 
-            pg.display.update()
-
-            # set the current screen as source for fadeIn
-            pm.util.screen_copy = screen
-            # redirect the follow meter output to temporary screen 
-            pm.util.PYGAME_SCREEN = screen.copy()
-        
-        else:
-            # show hidden screen on position
-            win.position = (screen_x, screen_y)
-            Window.show(win)
-            
-            pm.util.PYGAME_SCREEN = screen
-            pm.util.screen_copy = screen
-            
-    else:
-        # use own init_display without option HIDDEN
-        pm.util.PYGAME_SCREEN = init_display(screen_w, screen_h)
-        pm.util.screen_copy = pm.util.PYGAME_SCREEN
-    
     # start peppymeter display output
     pm.meter.current_volume = 0.0
     pm.start_display_output()
     # wait for exit on main loop <------
 
-    # after exit main loop
-    if use_sdl2 and meter_config_volumio[START_ANIMATION]:
-        pm.util.PYGAME_SCREEN = pm.util.screen_copy
-        pg.event.set_blocked(None)
-        win.position = (screen_x, screen_y)
-
-        # fade to transparent white
-        for i in range(0, 75, 10): 
-            white.set_alpha(i)
-            pm.util.PYGAME_SCREEN.blit(white, (0,0))
-            pg.display.update()
-            clock.tick(pm.util.meter_config[FRAME_RATE])
-
-        # reduce the window size
-        for i in range(0, screen_w - 5, step):
-            win.size = (screen_w-i, int(screen_h-i*aspect))
-            clock.tick(50)
-
     pm.exit()
 
-    
-def window_position(meter_config_volumio, desktop_w, desktop_h, screen_w, screen_h):
-    """ Position de la fenetre sur le bureau (SDL2) : centree, ou aux coordonnees position.x / position.y avec
-    position.apply = window. Avec position.apply = content (defaut), position.x / position.y decalent les elements
-    dans la fenetre (voir apply_position_offset) : la fenetre reste en (0, 0), sinon le decalage serait double. """
-    if meter_config_volumio[POSITION_TYPE] == "center":
-        return (desktop_w - screen_w) / 2, (desktop_h - screen_h) / 2
-    if meter_config_volumio.get(POSITION_APPLY, "content") == "window":
-        return meter_config_volumio[POS_X], meter_config_volumio[POS_Y]
-    return 0, 0
+
+def shifted_screen_bgr(meter, util, args, kwargs, result):
+    """ PeppyMeter dessine l'image de fond d'ecran (screen.bgr) en (0, 0), sans tenir compte de meter_x / meter_y
+    (Meter.start : content_x = 0, content_y = 0), alors que tous ses autres composants sont decales. On retourne
+    l'image deja decalee : une surface de la taille de l'ecran sur laquelle elle est placee en (meter_x, meter_y).
+    Retourne result inchange si rien n'est a decaler. """
+    name = util.meter_config[METER]
+    section = util.meter_config.get(name)
+    if not isinstance(section, dict) or not section.get(SCREEN_BGR):
+        return result
+    requested = args[0] if args else (next(iter(kwargs.values()), None) if kwargs else None)
+    if requested != section[SCREEN_BGR]:
+        return result                                        # ce n'est pas l'image de fond d'ecran
+    mx, my = int(meter.meter_x), int(meter.meter_y)
+    if not (mx or my):
+        return result
+    surface = result[1]
+    size = (util.meter_config[SCREEN_INFO][WIDTH], util.meter_config[SCREEN_INFO][HEIGHT])
+    if surface.get_flags() & pg.SRCALPHA:
+        canvas = pg.Surface(size, pg.SRCALPHA)               # fond transparent : la transparence de l'image est conservee
+    else:
+        canvas = pg.Surface(size)
+        canvas.fill((0, 0, 0))                               # bandeau decouvert par le decalage : noir
+    canvas.blit(surface, (mx, my))
+    items = list(result)
+    items[1] = canvas
+    return type(result)(items) if isinstance(result, (tuple, list)) else tuple(items)
 
 
-_position_applied = False
+def shift_screen_bgr(vumeter):
+    """ Fait suivre l'image de fond d'ecran (screen.bgr) au decalage meter_x / meter_y du compteur, sans modifier
+    PeppyMeter : chaque compteur cree par Vumeter.get_meter() voit son load_image() enveloppe. """
+    original_get_meter = vumeter.get_meter
+    warned = []
 
+    def get_meter():
+        meter = original_get_meter()
+        original = getattr(meter, 'load_image', None)
+        if original is None:
+            return meter
 
-def apply_position_offset(meter_config, meter_config_volumio):
-    """ position.x / position.y (config.txt, position.type = custom) decalent TOUS les elements : fond, premier plan,
-    aiguilles, pochette et textes. On les ajoute au decalage meter.x / meter.y de chaque compteur dans la configuration
-    de PeppyMeter, avant la creation des compteurs : PeppyMeter les applique alors a tous ses composants, comme il le
-    fait pour meter_x et meter_y, et la pochette et les textes suivent (voir CallBack.meter_offset).
-    Retourne le decalage applique. """
-    global _position_applied
-    if _position_applied or meter_config_volumio[POSITION_TYPE] == "center" \
-            or meter_config_volumio.get(POSITION_APPLY, "content") != "content":
-        return (0, 0)
-    dx, dy = meter_config_volumio[POS_X], meter_config_volumio[POS_Y]
-    if not (dx or dy):
-        return (0, 0)
-    _position_applied = True
-    for name in meter_config.get(METER_NAMES) or []:
-        section = meter_config.get(name)
-        if isinstance(section, dict):
-            section[METER_X_KEY] = int(section.get(METER_X_KEY) or 0) + dx
-            section[METER_Y_KEY] = int(section.get(METER_Y_KEY) or 0) + dy
-    return (dx, dy)
+        def load_image(*args, **kwargs):
+            result = original(*args, **kwargs)               # les erreurs de PeppyMeter restent les siennes
+            try:
+                return shifted_screen_bgr(meter, vumeter.util, args, kwargs, result)
+            except Exception:
+                if not warned:
+                    warned.append(True)
+                    report_error("decalage de l'image de fond d'ecran (screen.bgr) impossible")
+                return result
+        meter.load_image = load_image
+        return meter
+    vumeter.get_meter = get_meter
 
 
 def protect_meter_run(vumeter):
@@ -437,14 +346,10 @@ def protect_meter_run(vumeter):
     vumeter.run = run
 
 
-def init_display(screen_w, screen_h, hide = False):
-    """
-    alternative methode for display initialization
-    for usage with SDL2 with option HIDDEN
-    """
+def init_display(pm, screen_w, screen_h):
+    """ Initialisation de l'affichage pygame (fenetre sans bordure, centree sur le bureau) """
 
-    depth = meter_config_volumio[COLOR_DEPTH]
-    pm.util.meter_config[SCREEN_INFO][DEPTH] = depth
+    depth = pm.util.meter_config[SCREEN_INFO][DEPTH]
 
     os.environ["SDL_FBDEV"] = pm.util.meter_config[SDL_ENV][FRAMEBUFFER_DEVICE]
 
@@ -453,25 +358,24 @@ def init_display(screen_w, screen_h, hide = False):
         os.environ["SDL_MOUSEDRV"] = pm.util.meter_config[SDL_ENV][MOUSE_DRIVER]
     else:
         os.environ["SDL_NOMOUSE"] = "1"
-                
+
     if not pm.util.meter_config[SDL_ENV][VIDEO_DRIVER] == "dummy":
         os.environ["SDL_VIDEODRIVER"] = pm.util.meter_config[SDL_ENV][VIDEO_DRIVER]
         os.environ["DISPLAY"] = pm.util.meter_config[SDL_ENV][VIDEO_DISPLAY]
+    os.environ["SDL_VIDEO_CENTERED"] = "1"      # fenetre centree sur le bureau (sans effet si elle le remplit)
     pg.display.init()
     pg.mouse.set_visible(False)
     pg.font.init()
 
     if pm.util.meter_config[SDL_ENV][DOUBLE_BUFFER]:
-        flags = pg.DOUBLEBUF | pg.HIDDEN | pg.NOFRAME if hide else pg.DOUBLEBUF | pg.NOFRAME
-        screen = pg.display.set_mode((screen_w, screen_h), flags, depth)
-    
+        screen = pg.display.set_mode((screen_w, screen_h), pg.DOUBLEBUF | pg.NOFRAME, depth)
     else:
-        flags = pg.HIDDEN | pg.NOFRAME if hide else pg.NOFRAME
-        screen = pg.display.set_mode((screen_w, screen_h), flags)
-                                                         
+        screen = pg.display.set_mode((screen_w, screen_h), pg.NOFRAME)
+
     pm.util.meter_config[SCREEN_RECT] = pg.Rect(0, 0, screen_w, screen_h)
     return screen
-        
+
+
 def memory_limit():
     soft, hard = resource.getrlimit(resource.RLIMIT_AS)
     free_memory = get_memory() * 1024
@@ -521,13 +425,13 @@ if __name__ == "__main__":
     meter_config_volumio = parser.meter_config_volumio
     
     # define the callback functions
-    callback = CallBack(pm.util, meter_config_volumio, use_sdl2)
+    callback = CallBack(pm.util, meter_config_volumio)
     pm.meter.callback_start = callback.peppy_meter_start
     pm.meter.callback_stop = callback.peppy_meter_stop
     pm.dependent = callback.peppy_meter_update
     pm.meter.malloc_trim = callback.trim_memory
     protect_meter_run(pm.meter)
-    callback.position_offset = apply_position_offset(pm.util.meter_config, meter_config_volumio)
+    shift_screen_bgr(pm.meter)
     pm.malloc_trim = callback.exit_trim_memory
             
     # start display output until break       
@@ -542,7 +446,7 @@ if __name__ == "__main__":
         Random_Control.start()
         
         # start meter output in separate thread
-        meter_output = Thread(target = meter_thread, args=(pm, meter_config_volumio, ))
+        meter_output = Thread(target = meter_thread, args=(pm, ))
         meter_output.start()
                 
         # stop if PeppyRunning deleted from external script
