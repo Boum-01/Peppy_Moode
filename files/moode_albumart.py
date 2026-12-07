@@ -604,7 +604,7 @@ class ImageTitleFactory():
             self.screen.blit(self.AABackup, self.aa_rect)
 
         # fadeIn album art
-        alpha = 5
+        alpha = 20
         while alpha < 120 and self.run_flag:
             self._fade_step(img, alpha)
             time.sleep(self.ui_refresh)
