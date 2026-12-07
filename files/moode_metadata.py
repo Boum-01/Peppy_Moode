@@ -45,7 +45,7 @@ def parse_metadata(text):
 class MoodeMetadata(Thread):
     """ Surveille le fichier de metadonnees moOde et previent le listener """
 
-    def __init__(self, filepath=DEFAULT_MOODE_METADATA_FILE, listener=None, poll_interval=1.0):
+    def __init__(self, filepath=DEFAULT_MOODE_METADATA_FILE, listener=None, poll_interval=0.5):
         """ Initializer
 
         :param filepath: fichier de metadonnees moOde
