@@ -299,4 +299,3 @@ class Volumio_ConfigFileParser(object):
         except:
             d[SPECTRUM_SIZE] = None
         return d
-
