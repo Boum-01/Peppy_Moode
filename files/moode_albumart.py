@@ -674,19 +674,19 @@ class ImageTitleFactory():
             self.imgFormatBackup = self.screen.subsurface(self.type_rect).copy()
         # title info
         if self.meter_section[PLAY_TITLE_POS] and (self.meter_section[PLAY_MAX] or self.meter_section[PLAY_TITLE_MAX]):
-            txt_size = size_txt('A', self.meter_section[PLAY_TITLE_STYLE])  # for height
+            txt_size = size_txt('(', self.meter_section[PLAY_TITLE_STYLE])  # for height
             self.title_rect = pg.Rect(self.meter_section[PLAY_TITLE_POS], (set_txt_max(self.meter_section[PLAY_TITLE_MAX]), txt_size[1]))
             self.imgTitleBackup = None
             self.imgTitleBackup = self.screen.subsurface(self.title_rect).copy()
         # artist info
         if self.meter_section[PLAY_ARTIST_POS] and (self.meter_section[PLAY_MAX] or self.meter_section[PLAY_ARTIST_MAX]):
-            txt_size = size_txt('A', self.meter_section[PLAY_ARTIST_STYLE])  # for height
+            txt_size = size_txt('(', self.meter_section[PLAY_ARTIST_STYLE])  # for height
             self.artist_rect = pg.Rect(self.meter_section[PLAY_ARTIST_POS], (set_txt_max(self.meter_section[PLAY_ARTIST_MAX]), txt_size[1]))
             self.imgArtistBackup = None
             self.imgArtistBackup = self.screen.subsurface(self.artist_rect).copy()
         # album info
         if self.meter_section[PLAY_ALBUM_POS] and (self.meter_section[PLAY_MAX] or self.meter_section[PLAY_ALBUM_MAX]):
-            txt_size = size_txt('A', self.meter_section[PLAY_ALBUM_STYLE])  # for height
+            txt_size = size_txt('(', self.meter_section[PLAY_ALBUM_STYLE])  # for height
             self.album_rect = pg.Rect(self.meter_section[PLAY_ALBUM_POS], (set_txt_max(self.meter_section[PLAY_ALBUM_MAX]), txt_size[1]))
             self.imgAlbumBackup = None
             self.imgAlbumBackup = self.screen.subsurface(self.album_rect).copy()
