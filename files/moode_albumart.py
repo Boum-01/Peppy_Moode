@@ -3,9 +3,13 @@
 # (Copyright 2026 PeppyMeter for Moode by Boum)
 #
 # Ce module remplace le thread AlbumartAnimator basé sur socket.io par un
-# thread qui surveille le fichier de métadonnées de moOde (LCD.TXT, ou plus
-# récemment /var/local/www/currentsong.txt), et alimente le même pipeline de
-# rendu (ImageTitleFactory / TextTicker) que la version Volumio d'origine.
+# thread qui surveille le fichier de métadonnées de moOde (LCD.TXTou /var/local/www/currentsong.txt), 
+# et alimente le même pipeline de rendu (ImageTitleFactory / TextAnimator) que la version Volumio d'origine.
+#
+# Le "temps restant" (TIME_REMAINING_POS) n'est pas dans LCD.TXT (pas de
+# seek/duration) : il est géré séparément par MpdTimePoller (voir
+# moode_time_poller.py), qui interroge MPD directement et n'est démarré
+# que si le skin utilise TIME_REMAINING_POS. Dépendance : python-mpd2.
 #
 
 import html
@@ -47,7 +51,7 @@ HTTP_TIMEOUT = (3, 10)                                  # (connexion, lecture) e
 # polices : font.path (config.txt), puis DEFAULT_FONT_DIR, puis les polices du systeme, puis la police de secours de pygame
 DEFAULT_FONT_DIR = '/opt/peppy_moode/fonts'
 SYSTEM_FONT_DIRS = ('/usr/share/fonts', '/usr/local/share/fonts')
-LEGACY_VOLUMIO_ICON_DIR = '/volumio/http/www3/app/assets-common/format-icons'
+LEGACY_VOLUMIO_ICON_DIR = '/opt/peppy_moode/format-icons'
 DIGI_FONT_NAMES = ('DSEG7Classic-Light.ttf', 'DSEG7Classic-Italic.ttf')
 
 
@@ -600,7 +604,7 @@ class ImageTitleFactory():
             self.screen.blit(self.AABackup, self.aa_rect)
 
         # fadeIn album art
-        alpha = 20
+        alpha = 5
         while alpha < 120 and self.run_flag:
             self._fade_step(img, alpha)
             time.sleep(self.ui_refresh)
