@@ -41,7 +41,7 @@ from moode_time_poller import MpdTimePoller
 
 
 SAMPLE_RATE_RE = re.compile(r'([\d.]+)\s*kHz', re.IGNORECASE)
-BIT_DEPTH_RE = re.compile(r'(\d+)\s*bit', re.IGNORECASE)
+BIT_DEPTH_RE = re.compile(r'(\d+)\s*/', re.IGNORECASE)
 
 # --- Réglages propres à moOde (à adapter si besoin) -----------------------------
 DEFAULT_BASE_URL = "http://localhost"                   # serveur web de moOde (port 80)
@@ -53,9 +53,13 @@ DEFAULT_FONT_DIR = '/opt/peppy_moode/fonts'
 SYSTEM_FONT_DIRS = ('/usr/share/fonts', '/usr/local/share/fonts')
 LEGACY_VOLUMIO_ICON_DIR = '/opt/peppy_moode/format-icons'
 DIGI_FONT_NAMES = ('DSEG7Classic-Light.ttf', 'DSEG7Classic-Italic.ttf')
-
+TEXT_PAD = 2
 
 _system_fonts = None
+try:
+    _libc = ctypes.CDLL("libc.so.6")
+except OSError:
+    _libc = None
 
 
 def system_font_index():
@@ -74,7 +78,7 @@ def system_font_index():
 
 # defilement des textes trop longs : au plus TICKER_MAX_FPS images par seconde (la vitesse reste celle d'origine,
 # un pixel par ui.refresh.period), et un arret de TICKER_PAUSE secondes a chaque extremite du texte
-TICKER_MAX_FPS = 15
+TICKER_MAX_FPS = 10
 TICKER_PAUSE = 1.5
 
 
@@ -311,8 +315,8 @@ class AlbumartAnimator(Thread):
 
     # nettoyage mémoire à la sortie
     def trim_memory(self) -> int:
-        libc = ctypes.CDLL("libc.so.6")
-        return libc.malloc_trim(0)
+    #    libc = ctypes.CDLL("libc.so.6")
+        return _libc.malloc_trim(0) if _libc is not None else 0
 
 
 # ===================================================================================================================
@@ -573,6 +577,19 @@ class ImageTitleFactory():
             self.screen.blit(img, self.aa_rect)
             request_update(self.aa_rect)
 
+    def _get_mask(self, size):
+        """ masque PNG inverse, lu et redimensionne une seule fois par taille """
+        key = (self.meter_section[ALBUMART_MSK], size)
+        if self._mask_key != key:
+            path = os.path.join(self.meter_config[BASE_PATH], self.meter_config[SCREEN_INFO][METER_FOLDER],
+                                self.meter_section[ALBUMART_MSK])
+            mask_image = Image.open(path).convert('L')
+            if mask_image.size != size:
+                mask_image = mask_image.resize(size)
+            self._mask = ImageOps.invert(mask_image)
+            self._mask_key = key
+        return self._mask
+
     def render_aa(self):
         """ render albumart """
 
@@ -584,15 +601,16 @@ class ImageTitleFactory():
         # mask image if png mask set
         if self.meter_section[ALBUMART_MSK]:
             try:
-                path = os.path.join(self.meter_config[BASE_PATH], self.meter_config[SCREEN_INFO][METER_FOLDER],
-                                    self.meter_section[ALBUMART_MSK])
-                mask_image = Image.open(path).convert('L')
-                # scale mask if needed
-                if mask_image.size != img.size:
-                    mask_image = mask_image.resize(img.size)
+#                path = os.path.join(self.meter_config[BASE_PATH], self.meter_config[SCREEN_INFO][METER_FOLDER],
+#                                    self.meter_section[ALBUMART_MSK])
+#                mask_image = Image.open(path).convert('L')
+#                # scale mask if needed
+#                if mask_image.size != img.size:
+#                    mask_image = mask_image.resize(img.size)
                 # image composite (on travaille sur une copie : self.aa_img reste intact)
                 img = img.copy()
-                img.putalpha(ImageOps.invert(mask_image))
+#                img.putalpha(ImageOps.invert(mask_image))
+                img.putalpha(self._get_mask(img.size))
                 # put albumart image to surface
                 img = pil_to_surface(img)
             except Exception as e:
@@ -608,7 +626,7 @@ class ImageTitleFactory():
         while alpha < 120 and self.run_flag:
             self._fade_step(img, alpha)
             time.sleep(self.ui_refresh)
-            alpha += 4
+            alpha += 12
 
         if self.run_flag:
             self._fade_step(img, 255)
@@ -674,19 +692,19 @@ class ImageTitleFactory():
         # title info
         if self.meter_section[PLAY_TITLE_POS] and (self.meter_section[PLAY_MAX] or self.meter_section[PLAY_TITLE_MAX]):
             txt_size = size_txt('(', self.meter_section[PLAY_TITLE_STYLE])  # for height
-            self.title_rect = pg.Rect(self.meter_section[PLAY_TITLE_POS], (set_txt_max(self.meter_section[PLAY_TITLE_MAX]), txt_size[1]))
+            self.title_rect = pg.Rect(self.meter_section[PLAY_TITLE_POS], (set_txt_max(self.meter_section[PLAY_TITLE_MAX]), txt_size[1] + TEXT_PAD))
             self.imgTitleBackup = None
             self.imgTitleBackup = self.screen.subsurface(self.title_rect).copy()
         # artist info
         if self.meter_section[PLAY_ARTIST_POS] and (self.meter_section[PLAY_MAX] or self.meter_section[PLAY_ARTIST_MAX]):
             txt_size = size_txt('(', self.meter_section[PLAY_ARTIST_STYLE])  # for height
-            self.artist_rect = pg.Rect(self.meter_section[PLAY_ARTIST_POS], (set_txt_max(self.meter_section[PLAY_ARTIST_MAX]), txt_size[1]))
+            self.artist_rect = pg.Rect(self.meter_section[PLAY_ARTIST_POS], (set_txt_max(self.meter_section[PLAY_ARTIST_MAX]), txt_size[1] + TEXT_PAD))
             self.imgArtistBackup = None
             self.imgArtistBackup = self.screen.subsurface(self.artist_rect).copy()
         # album info
         if self.meter_section[PLAY_ALBUM_POS] and (self.meter_section[PLAY_MAX] or self.meter_section[PLAY_ALBUM_MAX]):
             txt_size = size_txt('(', self.meter_section[PLAY_ALBUM_STYLE])  # for height
-            self.album_rect = pg.Rect(self.meter_section[PLAY_ALBUM_POS], (set_txt_max(self.meter_section[PLAY_ALBUM_MAX]), txt_size[1]))
+            self.album_rect = pg.Rect(self.meter_section[PLAY_ALBUM_POS], (set_txt_max(self.meter_section[PLAY_ALBUM_MAX]), txt_size[1] + TEXT_PAD))
             self.imgAlbumBackup = None
             self.imgAlbumBackup = self.screen.subsurface(self.album_rect).copy()
         # frame rate info
@@ -900,8 +918,8 @@ class ImageTitleFactory():
 
     # cleanup memory on exit
     def trim_memory(self) -> int:
-        libc = ctypes.CDLL("libc.so.6")
-        return libc.malloc_trim(0)
+    #    libc = ctypes.CDLL("libc.so.6")
+        return _libc.malloc_trim(0) if _libc is not None else 0
 
 
 # ===================================================================================================================
@@ -992,8 +1010,8 @@ class TextTicker(Thread):
 
     # cleanup memory on exit
     def trim_memory(self) -> int:
-        libc = ctypes.CDLL("libc.so.6")
-        return libc.malloc_trim(0)
+    #    libc = ctypes.CDLL("libc.so.6")
+        return _libc.malloc_trim(0) if _libc is not None else 0
 
 
 # RepeatTimer for remaining time
