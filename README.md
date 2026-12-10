@@ -75,8 +75,6 @@ Arrêtez puis relancez ensuite l'affichage PeppyMeter depuis moOde. Pour vérifi
 | Option | Effet |
 |---|---|
 | `--launcher CHEMIN` | script de lancement de moOde à modifier |
-| `--user NOM` | propriétaire des fichiers installés (défaut : l'utilisateur de `sudo`, sinon `pi`) |
-| `--dir CHEMIN` | dossier d'installation (défaut : `/opt/peppy_moode`) |
 | `--icons DOSSIER` | dossier d'icônes SVG à copier en plus |
 | `--skip-deps` | n'installe pas les paquets Debian |
 | `--dry-run` | affiche ce qui serait fait, sans rien modifier |
@@ -106,8 +104,6 @@ Afterward, stop and then restart the PeppyMeter display from within moOde. To ve
 | Option | Effect |
 |---|---|
 | `--launcher PATH` | moOde launch script to be modified |
-| `--user NAME` | owner of the installed files (default: the user running `sudo`, or `pi` if not specified) |
-| `--dir PATH` | installation directory (default: `/opt/peppy_moode`) |
 | `--icons FOLDER` | additional folder containing SVG icons to be copied |
 | `--skip-deps` | skips the installation of Debian packages |
 | `--dry-run` | displays the actions that would be performed, without making any changes |
@@ -195,6 +191,58 @@ sudo python3 uninstall.py --purge      also removes the installation directory (
 
 The script is restored to its original state (the added comment is removed). If moOde has updated the script since
 the installation, the outdated backup is kept, accompanied by a warning.
+
+## Fonts
+(Fr)
+Ordre de recherche des polices de caractères
+
+Chaque police est recherchée indépendamment, dans cet ordre :
+
+1 Le dossier font.path de config.txt, s'il est renseigné et s'il existe.
+2 /opt/peppy_moode/fonts.
+3 Les polices installées sur le système : /usr/share/fonts puis /usr/local/share/fonts, sous-dossiers compris, retrouvées par leur nom de fichier.
+4 La police de secours de pygame, comme avant, si rien n'est trouvé.
+
+Pour la police digitale du temps restant, le programme essaie DSEG7Classic-Light.ttf puis DSEG7Classic-Italic.ttf dans chaque dossier, avant de passer au suivant.
+
+Précisions
+
+Police par police. font.light peut venir de font.path et font.bold de /opt/peppy_moode/fonts, et une police introuvable partout passe seule à la police de secours.
+Noms de fichier. Ils peuvent s'écrire avec ou sans / initial, avec un sous-dossier, ou en chemin absolu. Un chemin absolu existant est utilisé avant la recherche sur le système.
+Paramètre absent ou invalide. font.path non renseigné, vide ou inexistant : le programme passe directement à /opt/peppy_moode/fonts, sans erreur. C'est aussi le cas d'un nom de police absent ou d'un fichier illisible : police de secours, sans erreur.
+
+Performance. Le parcours des dossiers système n'est fait qu'une fois, au premier besoin, pas à chaque changement de vu-metre.
+
+Deux changements par rapport à avant
+Dossier par défaut. /usr/local/share/fonts n'est plus le dossier par défaut. Il reste couvert à l'étape 3 par la recherche sur le système, mais seulement par nom de fichier exact.
+Si font.path est vide et que vos polices sont dans un sous-dossier de /usr/local/share/fonts, elles sont trouvées de la même manière.
+
+Polices du paquet. L'installation continue de les lier dans /opt/peppy_moode/fonts. 
+
+(En)
+Font Search Order
+
+Each font is searched for independently, in this order:
+1 The font.path folder in config.txt, if it is specified and exists.
+2 /opt/peppy_moode/fonts.
+3 The fonts installed on the system: /usr/share/fonts then /usr/local/share/fonts, including subfolders, located by their filename.
+4 The Pygame fallback font, as before, if nothing is found.
+
+For the digital font for the remaining time, the program tries DSEG7Classic-Light.ttf then DSEG7Classic-Italic.ttf in each folder, before moving on to the next.
+
+Details
+
+[Font by font. font.light can come from font.path and font.bold from /opt/peppy_moode/fonts, and a font not found everywhere else automatically switches to the fallback font.
+Filenames. They can be written with or without an initial slash, with a subfolder, or as an absolute path. An existing absolute path is used before searching the system.
+Missing or invalid parameter. If font.path is not specified, empty, or does not exist: the program goes directly to /opt/peppy_moode/fonts, without error. This is also the case for a missing font name or an unreadable file: a fallback font is used, without error.
+
+Performance. System folders are searched only once, when needed, not with each VU meter change.
+
+Two changes compared to before:
+Default folder. /usr/local/share/fonts is no longer the default folder. It is still covered in step 3 by the system search, but only by exact filename.
+If font.path is empty and your fonts are in a subfolder of /usr/local/share/fonts, they are found in the same way.
+
+Package fonts. The installation continues to link them in /opt/peppy_moode/fonts.
 
 ## Dépannage / Troubleshooting
 
