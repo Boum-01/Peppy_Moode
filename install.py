@@ -240,7 +240,7 @@ def main():
 
     # police a segments (temps restant)
     if not dry:
-        for name in ("DSEG7Classic-Light.ttf", "DSEG7Classic-Italic.ttf", "lato.bold.ttf", "lato.regular.ttf", "lato.italic.ttf", "lato.light.ttf"):
+        for name in ("DSEG7Classic-Light.ttf", "DSEG7Classic-Italic.ttf", "lato.bold.ttf", "lato.regular.ttf", "lato.light.ttf"):
             link = dest / "fonts" / name
             found = next((p for p in rp("/usr/share/fonts").rglob(name)), None) if rp("/usr/share/fonts").is_dir() else None
             if found and not link.exists():
