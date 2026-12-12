@@ -240,7 +240,7 @@ def main():
 
     # police a segments (temps restant)
     if not dry:
-        for name in ("DSEG7Classic-Light.ttf", "DSEG7Classic-Italic.ttf", "lato.bold.ttf", "lato.regular.ttf", "lato.light.ttf"):
+        for name in ("DSEG7Classic-Light.ttf", "DSEG7Classic-Italic.ttf", "lato-bold.ttf", "lato-regular.ttf", "lato-light.ttf"):
             link = dest / "fonts" / name
             found = next((p for p in rp("/usr/share/fonts").rglob(name)), None) if rp("/usr/share/fonts").is_dir() else None
             if found and not link.exists():
@@ -257,7 +257,7 @@ def main():
     if args.icons:
         sources.append(Path(args.icons))
     sources += [SRC / "format-icons", rp(PEPPY_DIR) / "format-icons",
-                rp("/volumio/http/www3/app/assets-common/format-icons")]
+                rp("/opt/peppy_moode/format-icons")]
     for d in sources:
         if not d.is_dir():
             continue
