@@ -8,25 +8,29 @@
 # This file is only an example: copy the relevant lines into the indicated section
 # of your config.txt or meters.txt file (PeppyMeter ignores options it doesn't recognize).
 # The values ​​below are example values.
+# config.txt
 # ---------------------------------------------------------------------------
 # config.txt, section [current] options standard de PeppyMeter
 # ---------------------------------------------------------------------------
- meter = random                 # compteur unique, "random", ou liste "a,b,c" (option standard de PeppyMeter/PeppyMeter standard option)
- random.meter.interval = 60     # secondes entre deux changements (option standard de PeppyMeter/PeppyMeter standard option)
- random.change.title = False    # avec "random" ou une liste : changer de compteur a chaque nouveau morceau PeppyMeter standard option
+ meter = random                 # vu-meter "random", ou/or  liste "a,b,c" (option standard de PeppyMeter/PeppyMeter standard option)
+ random.meter.interval = 60     # secondes entre deux changements/ sec between vu-meter change (random) (option standard de PeppyMeter/PeppyMeter standard option)
+ random.change.title = False    # avec "random" ou une liste : changer de vu-metre à chaque nouveau morceau / combine to random change vu-meter on title change PeppyMeter standard option
  start.animation = False        # animation a l'ouverture et a la fermeture de la fenetre (SDL2) PeppyMeter standard option
- color.depth = 32               
- position.type = center         # "center", ou "custom" avec position.x et position.y PeppyMeter standard option
- position.x = 0                 # PeppyMeter standard option
- position.y = 0                 # PeppyMeter standard option
+ color.depth = 32               #
+ position.type = center         # "center", ou/or  "custom" avec position.x et position.y PeppyMeter standard option
+ position.x = 0                 # position du point d'origine axe X pour PeppyMeter/ start position axe X for peppymeter standard option
+ position.y = 0                 # position du point d'origine axe Y pour PeppyMeter / start position axe Y for peppymeter standard option
 # ---------------------------------------------------------------------------
 # extention config.txt for Moode_Peppymeter, section [current]
 # ---------------------------------------------------------------------------
-font.path = /opt/peppy_moode/fonts	# répertoire des fonts
-font.light = /Lato-Light.ttf		# nom du fichier font light
-font.regular = /Lato-Regular.ttf	# nom du fichier font regular
-font.bold = /Lato-Bold.ttf		# nom du fichier font bold
-
+font.path = /opt/peppy_moode/fonts	# répertoire des fonts Fonts default folder
+font.light = /Lato-Light.ttf		# nom du fichier font light / light font name
+font.regular = /Lato-Regular.ttf	# nom du fichier font regular / regular font name
+font.bold = /Lato-Bold.ttf		# nom du fichier font bold / bold font name
+#
+#
+#
+# meters.txt
 # ---------------------------------------------------------------------------
 # meters.txt  dans la section de chaque vu-mètre options standard de PeppyMeter
 # ---------------------------------------------------------------------------
@@ -54,7 +58,7 @@ screen.bgr = McIntosh.jpg
 # ---------------------------------------------------------------------------
 # Paramètres généraux
 config.extend = True / False 		# True : active les options / False ou paramètre absent : désactive les options
-meter.visible  = True / False		# False : n'affiche que la pochette, les textes et le spectromètre
+meter.visible = True / False		# False : n'affiche que la pochette, les textes et le spectromètre
 meter.fade = True            		# fondu entre deux vu-metres ; False = changement immediat
 
 # Polices
@@ -78,26 +82,26 @@ playinfo.maxwidth = 616			# paramètre par défaut des informations : longueur m
 # texte titre
 playinfo.title.pos = 45,528,regular	# position du titre  "x,y,style" avec style = light, regular ou bold
 playinfo.title.color =	0,0,0		# couleur du titre (R,V,B)
-playinfo.title.maxwidth	= 300		# longueur max du titre (en pixel)
+playinfo.title.maxwidth	= 300		# longueur max du titre (en pixel) / Titlemax length (pix)
 
 # texte artiste
 playinfo.artist.pos = 45,528,regular	# position de l'artiste "x,y,style" avec style = light, regular ou bold
 playinfo.artist.color =	0,0,0		# couleur de l'artiste (R,V,B)
-playinfo.artist.maxwidt = 300		# longueur max de l'artiste (en pixel)
-
+playinfo.artist.maxwidt = 300		# longueur max de l'artiste (en pixel)/ artiste max length (pix)
+ 
 # texte Album
 playinfo.album.pos = 5,580,light	# position du titre de l'album "x,y,style" avec style = light, regular ou bold (si paramètre absent , l'album est ajouté après l'artiste)
-playinfo.album.color = O,0,0		# couleur du titre de l'album (R,V,B)
-playinfo.album.maxwidth	= 616		# longueur max du titre de l'album (en pixel)
+playinfo.album.color = O,0,0		   # couleur du titre de l'album (R,V,B)
+playinfo.album.maxwidth	= 616		  # longueur max du titre de l'album (en pixel) / album max length (pix)
 
 # Format du fichier (flac / MP3...)
-playinfo.type.pos			# position Format du fichier (icone.svg)
-playinfo.type.color			# couleur Format du fichier (R,V,B)
-playinfo.type.dimension			# dimension Format du fichier
+playinfo.type.pos			            # position Format du fichier (icone.svg)
+playinfo.type.color			          # couleur Format du fichier (R,V,B)
+playinfo.type.dimension			      # dimension Format du fichier  (pix)
 
 # Fréquence d'échantillonnage
 playinfo.samplerate.pos	= 945,528,bold	# position de la fréquence d'échantillonnage 
-playinfo.samplerate.maxwidth = 200	# longueur max de la fréquence d'échantillonnage (en pixel)
+playinfo.samplerate.maxwidth = 200	# longueur max de la fréquence d'échantillonnage (en pixel) / samplerate max length (pix)
 
 # Temps restant
 time.remaining.pos = 1372,528		# position du compteur de temps restant
